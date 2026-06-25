@@ -1,0 +1,202 @@
+//@version=6
+// ICT / SMC — Sweeps + FVG + iFVG + BPR + MSS  (oriente Forex volatil)
+// Detecte et dessine automatiquement :
+//   - Liquidity Sweeps (balayage des swing highs/lows)
+//   - Fair Value Gaps (FVG) + Inverse FVG (iFVG) avec inversion sur cloture
+//   - Balanced Price Range (BPR = chevauchement FVG haussier + baissier)
+//   - Market Structure Shift / BOS / CHoCH
+//   - Kill zones London / New York (UTC)
+indicator("ICT/SMC Sweeps+FVG+BPR+MSS [volatil]", overlay = true, max_boxes_count = 500, max_lines_count = 500, max_labels_count = 500)
+
+// ───────────── Inputs ─────────────
+gS = "Structure / MSS"
+swingLen     = input.int(8, "Longueur des pivots (swing)", minval = 2, group = gS)
+showMSS      = input.bool(true, "Afficher BOS / MSS (CHoCH)", group = gS)
+lookbackBars = input.int(1500, "Bougies analysees (0 = tout l'historique)", minval = 0, group = gS)
+
+gF = "Fair Value Gaps"
+showFVG     = input.bool(true, "Afficher les FVG", group = gF)
+fvgMinAtr   = input.float(0.4, "Taille min FVG (x ATR, 0 = off)", minval = 0.0, step = 0.1, group = gF)
+extendN     = input.int(20, "Extension des zones (bougies)", minval = 0, group = gF)
+mitigateFVG = input.bool(true, "Supprimer les FVG combles (si iFVG off)", group = gF)
+bullFvgCol  = input.color(color.new(color.teal, 82), "FVG haussier", group = gF)
+bearFvgCol  = input.color(color.new(color.red, 82), "FVG baissier", group = gF)
+
+gI = "Inverse FVG (iFVG)"
+showIFVG    = input.bool(true, "Activer les iFVG (inversion sur cloture)", group = gI)
+ifvgBullCol = input.color(color.new(color.blue, 80), "iFVG haussier (support)", group = gI)
+ifvgBearCol = input.color(color.new(color.orange, 80), "iFVG baissier (resistance)", group = gI)
+
+gB = "Balanced Price Range"
+showBPR = input.bool(true, "Afficher les BPR", group = gB)
+bprCol  = input.color(color.new(color.purple, 65), "Couleur BPR", group = gB)
+
+gW = "Liquidity Sweeps"
+showSweep = input.bool(true, "Afficher les sweeps", group = gW)
+
+gK = "Kill Zones (UTC)"
+showKZ = input.bool(false, "Surligner London / NY", group = gK)
+
+// ───────────── Helpers ─────────────
+atr = ta.atr(14)
+// Ne dessiner que sur les dernieres bougies (evite l'avertissement "trop de dessins")
+inWindow = lookbackBars == 0 or bar_index > last_bar_index - lookbackBars
+
+// ───────────── Pivots / structure ─────────────
+ph = ta.pivothigh(high, swingLen, swingLen)
+pl = ta.pivotlow(low, swingLen, swingLen)
+
+var float lastPH    = na
+var float lastPL    = na
+var int   lastPHbar = na
+var int   lastPLbar = na
+
+if not na(ph)
+    lastPH    := ph
+    lastPHbar := bar_index - swingLen
+if not na(pl)
+    lastPL    := pl
+    lastPLbar := bar_index - swingLen
+
+// ───────────── MSS / BOS / CHoCH ─────────────
+var int   trend     = 0
+var float brokenPH  = na
+var float brokenPL  = na
+
+if showMSS and not na(lastPH) and close > lastPH and (na(brokenPH) or brokenPH != lastPH)
+    isChoch = trend <= 0
+    if inWindow
+        txt = (isChoch ? "CHoCH" : "BOS") + " ↑"
+        label.new(bar_index, lastPH, txt, style = label.style_label_down, color = color.new(color.teal, 15), textcolor = color.white, size = size.small)
+        line.new(lastPHbar, lastPH, bar_index, lastPH, color = color.teal, style = line.style_dashed)
+    brokenPH := lastPH
+    trend := 1
+
+if showMSS and not na(lastPL) and close < lastPL and (na(brokenPL) or brokenPL != lastPL)
+    isChoch = trend >= 0
+    if inWindow
+        txt = (isChoch ? "CHoCH" : "BOS") + " ↓"
+        label.new(bar_index, lastPL, txt, style = label.style_label_up, color = color.new(color.red, 15), textcolor = color.white, size = size.small)
+        line.new(lastPLbar, lastPL, bar_index, lastPL, color = color.red, style = line.style_dashed)
+    brokenPL := lastPL
+    trend := -1
+
+// ───────────── Liquidity Sweeps ─────────────
+var float sweptHi = na
+var float sweptLo = na
+
+if showSweep and not na(lastPH) and high > lastPH and close < lastPH and (na(sweptHi) or sweptHi != lastPH)
+    if inWindow
+        label.new(bar_index, high, "SWEEP", style = label.style_label_down, color = color.new(color.orange, 15), textcolor = color.white, size = size.tiny)
+    sweptHi := lastPH
+
+if showSweep and not na(lastPL) and low < lastPL and close > lastPL and (na(sweptLo) or sweptLo != lastPL)
+    if inWindow
+        label.new(bar_index, low, "SWEEP", style = label.style_label_up, color = color.new(color.orange, 15), textcolor = color.white, size = size.tiny)
+    sweptLo := lastPL
+
+// ───────────── Fair Value Gaps + iFVG + BPR ─────────────
+var array<float> fvgTop   = array.new_float()
+var array<float> fvgBot   = array.new_float()
+var array<int>   fvgDir   = array.new_int()   // 1 bull, -1 bear (direction effective)
+var array<int>   fvgState = array.new_int()   // 0 = FVG actif, 1 = iFVG (inverse)
+var array<box>   fvgBox   = array.new_box()
+
+bullFVG = low > high[2]
+bearFVG = high < low[2]
+
+// --- Bullish FVG ---
+if showFVG and bullFVG and inWindow
+    t = low
+    b = high[2]
+    if fvgMinAtr == 0.0 or (t - b) >= fvgMinAtr * atr
+        if showBPR and array.size(fvgDir) > 0
+            n = array.size(fvgDir)
+            start = math.max(0, n - 30)
+            for i = start to n - 1
+                if array.get(fvgState, i) == 0 and array.get(fvgDir, i) == -1
+                    ovTop = math.min(t, array.get(fvgTop, i))
+                    ovBot = math.max(b, array.get(fvgBot, i))
+                    if ovTop > ovBot
+                        box.new(bar_index - 2, ovTop, bar_index + extendN, ovBot, border_color = color.purple, border_width = 1, bgcolor = bprCol)
+                        label.new(bar_index, ovTop, "BPR", style = label.style_label_down, color = color.new(color.purple, 15), textcolor = color.white, size = size.tiny)
+        bx = box.new(bar_index - 2, t, bar_index + extendN, b, border_color = na, bgcolor = bullFvgCol)
+        array.push(fvgTop, t)
+        array.push(fvgBot, b)
+        array.push(fvgDir, 1)
+        array.push(fvgState, 0)
+        array.push(fvgBox, bx)
+
+// --- Bearish FVG ---
+if showFVG and bearFVG and inWindow
+    t = low[2]
+    b = high
+    if fvgMinAtr == 0.0 or (t - b) >= fvgMinAtr * atr
+        if showBPR and array.size(fvgDir) > 0
+            n = array.size(fvgDir)
+            start = math.max(0, n - 30)
+            for i = start to n - 1
+                if array.get(fvgState, i) == 0 and array.get(fvgDir, i) == 1
+                    ovTop = math.min(t, array.get(fvgTop, i))
+                    ovBot = math.max(b, array.get(fvgBot, i))
+                    if ovTop > ovBot
+                        box.new(bar_index - 2, ovTop, bar_index + extendN, ovBot, border_color = color.purple, border_width = 1, bgcolor = bprCol)
+                        label.new(bar_index, ovTop, "BPR", style = label.style_label_down, color = color.new(color.purple, 15), textcolor = color.white, size = size.tiny)
+        bx = box.new(bar_index - 2, t, bar_index + extendN, b, border_color = na, bgcolor = bearFvgCol)
+        array.push(fvgTop, t)
+        array.push(fvgBot, b)
+        array.push(fvgDir, -1)
+        array.push(fvgState, 0)
+        array.push(fvgBox, bx)
+
+// --- Gestion FVG : inversion en iFVG (cloture au-dela) ou mitigation ---
+i = 0
+while i < array.size(fvgDir)
+    d  = array.get(fvgDir, i)
+    st = array.get(fvgState, i)
+    t  = array.get(fvgTop, i)
+    b  = array.get(fvgBot, i)
+    bx = array.get(fvgBox, i)
+    remove = false
+    if st == 0
+        if showIFVG
+            inverted = d == 1 ? close < b : close > t
+            if inverted
+                array.set(fvgDir, i, d == 1 ? -1 : 1)
+                array.set(fvgState, i, 1)
+                box.set_bgcolor(bx, d == 1 ? ifvgBearCol : ifvgBullCol)
+                box.set_border_color(bx, color.new(color.gray, 40))
+                label.new(bar_index, d == 1 ? b : t, "iFVG", style = d == 1 ? label.style_label_up : label.style_label_down, color = color.new(color.gray, 20), textcolor = color.white, size = size.tiny)
+        else if mitigateFVG
+            if (d == 1 ? low <= b : high >= t)
+                remove := true
+    else
+        // iFVG : invalide si le prix recloture au travers
+        if (d == 1 ? close < b : close > t)
+            remove := true
+    if remove
+        box.delete(bx)
+        array.remove(fvgTop, i)
+        array.remove(fvgBot, i)
+        array.remove(fvgDir, i)
+        array.remove(fvgState, i)
+        array.remove(fvgBox, i)
+    else
+        i += 1
+
+// --- Limiter la memoire ---
+if array.size(fvgDir) > 90
+    box.delete(array.shift(fvgBox))
+    array.shift(fvgTop)
+    array.shift(fvgBot)
+    array.shift(fvgDir)
+    array.shift(fvgState)
+
+// ───────────── Kill Zones (UTC) ─────────────
+inKZ = false
+if showKZ
+    h = hour(time, "UTC")
+    london = h >= 7 and h < 10
+    ny = h >= 12 and h < 15
+    inKZ := london or ny
+bgcolor(showKZ and inKZ ? color.new(color.blue, 92) : na, title = "Kill zone")

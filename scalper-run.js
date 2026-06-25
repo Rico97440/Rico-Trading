@@ -19,6 +19,11 @@ const SYMBOL = "XRPUSDT"; // XRP/USDT spot — low price, above min order size
 const INTERVAL_MS = 10000; // 10 seconds
 const TOTAL_TRADES = 6;
 
+// ── Règles de risque (alignées sur rules.json) ──────────────────
+const RISK_PCT = 0.01; // 1 % du portefeuille par trade
+const MAX_TRADE_USDT = 3.0; // plafond absolu par trade
+const MIN_ORDER_USDT = 1.0; // taille minimale d'ordre BitGet (à ajuster selon la paire)
+
 // ── BitGet helpers ──────────────────────────────────────────────
 function sign(ts, method, path, body = "") {
   return createHmac("sha256", SECRET_KEY)
@@ -240,10 +245,19 @@ async function main() {
       orderPlaced: false,
     };
 
-    if (signal === "buy" && holding === "usdt" && bals.usdt >= 1) {
+    // Taille de position : 1 % du portefeuille, plafonnée à MAX_TRADE_USDT,
+    // sans jamais dépasser l'USDT réellement disponible.
+    const portfolioValue = bals.usdt + bals.xrp * last;
+    const tradeUsdt = Math.min(
+      portfolioValue * RISK_PCT,
+      MAX_TRADE_USDT,
+      bals.usdt,
+    );
+
+    if (signal === "buy" && holding === "usdt" && tradeUsdt >= MIN_ORDER_USDT) {
       side = "buy";
-      size = (bals.usdt * 0.9).toFixed(4);
-      label = `BUY XRP with $${size} USDT`;
+      size = tradeUsdt.toFixed(4);
+      label = `BUY XRP with $${size} USDT (1% de $${portfolioValue.toFixed(2)}, plafond $${MAX_TRADE_USDT.toFixed(2)})`;
       holding = "xrp";
     } else if (signal === "sell" && holding === "xrp" && lastBuyXrpQty >= 1) {
       side = "sell";
@@ -252,9 +266,11 @@ async function main() {
       holding = "usdt";
     } else {
       const reason =
-        signal === "flat"
-          ? "no signal — conditions not met"
-          : `signal=${signal} but holding=${holding} (waiting for right side)`;
+        signal === "buy" && holding === "usdt" && tradeUsdt < MIN_ORDER_USDT
+          ? `taille calculée $${tradeUsdt.toFixed(4)} < minimum $${MIN_ORDER_USDT} — ordre trop petit`
+          : signal === "flat"
+            ? "no signal — conditions not met"
+            : `signal=${signal} but holding=${holding} (waiting for right side)`;
       console.log(`  ⏭  Skip — ${reason}\n`);
       entry.skipped = true;
       entry.skipReason = reason;

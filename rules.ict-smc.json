@@ -1,0 +1,163 @@
+{
+  "profile": "ICT / SMC — Forex volatil",
+  "watchlist": ["EURUSD", "GBPUSD", "USDJPY", "XAUUSD"],
+  "correlated_pairs": {
+    "EURUSD": ["GBPUSD", "DXY"],
+    "GBPUSD": ["EURUSD", "DXY"],
+    "USDJPY": ["DXY", "US10Y"]
+  },
+  "default_timeframe": "5",
+  "timeframes": {
+    "_methode": "Top-down strict : on ne descend d'un TF que pour affiner une decision deja prise au-dessus.",
+    "bias_4h": "Biais directionnel + liquidite majeure (BSL/SSL) + PD arrays HTF",
+    "poi_1h": "Choix du POI a travailler (OB / FVG / BPR)",
+    "confirmation_30m": "Sweep + displacement + MSS qui valident le POI (Gold trop bruite en M15)",
+    "entree_5m_1m": "MSS + entree fine sur OB + Fib OTE (0.62-0.79) + POC"
+  },
+
+  "selectivite": {
+    "objectif": "Moins de trades, uniquement des setups A+",
+    "regle_a_plus": "N'entrer QUE si TOUT est aligne : (1) biais 4H clair, (2) POI 1H propre, (3) confirmation 30m (sweep + MSS), (4) au moins 3 confluences a l'entree parmi {OB, Fib OTE, POC, FVG, BPR, SMT}.",
+    "si_conflit_tf": "Si le 4H et un TF inferieur se contredisent -> PAS de trade, rester flat.",
+    "max_trades_par_jour": 2,
+    "sinon": "Pas de setup A+ = pas de trade. L'absence de position est une position."
+  },
+
+  "strategy": {
+    "name": "ICT Liquidity Raid + Displacement Reversal",
+    "logic_resume": "Biais HTF -> attendre un raid de liquidité (sweep) en kill zone -> displacement + MSS -> entrer sur le PD array laissé (FVG / OB / BPR) en zone premium/discount.",
+    "kill_zones_utc": {
+      "london_open": "07:00-10:00",
+      "ny_open": "12:30-15:00",
+      "london_close": "15:00-16:00",
+      "silver_bullet_ny": "14:00-15:00"
+    },
+    "trade_only_in_killzones": true
+  },
+
+  "concepts": {
+    "liquidity_sweep": {
+      "priority": 1,
+      "definition": "Balayage des stops au-dessus d'un plus-haut (BSL) ou sous un plus-bas (SSL) suivi d'un rejet. Cibles: equal highs/lows, PDH/PDL, high/low du range asiatique.",
+      "signal": "La meche depasse le niveau de liquidite puis le prix revient dedans (close de l'autre cote)."
+    },
+    "displacement": {
+      "priority": 1,
+      "definition": "Mouvement directionnel violent et impulsif qui casse la structure. Confirme l'intention du smart money et laisse un FVG."
+    },
+    "fvg": {
+      "priority": 1,
+      "definition": "Fair Value Gap / imbalance: gap a 3 bougies ou la meche bougie 1 et bougie 3 ne se chevauchent pas. Zone de retour pour l'entree.",
+      "entry": "Limite a l'interieur du FVG, idealement au CE (Consequent Encroachment = 50% du gap)."
+    },
+    "bpr": {
+      "priority": 1,
+      "definition": "Balanced Price Range: zone ou un FVG haussier et un FVG baissier se CHEVAUCHENT sur le meme intervalle de prix. Double imbalance = zone de retournement haute probabilite.",
+      "how_to_spot": "1) reperer un FVG dans un sens, 2) attendre un FVG oppose qui recouvre la meme plage de prix, 3) le chevauchement = le BPR.",
+      "entry": "Entree sur le bord du BPR dans le sens du biais HTF; le BPR doit rejeter le prix.",
+      "invalidation": "Cloture complete au-dela du BPR (les deux FVG combles et depasses)."
+    },
+    "mss_choch": {
+      "priority": 1,
+      "definition": "Market Structure Shift / Change of Character: premiere cassure de structure dans le sens oppose apres un sweep. Confirme le retournement."
+    },
+    "order_block": {
+      "priority": 2,
+      "definition": "Derniere bougie opposee avant un displacement. OB haussier = derniere bougie baissiere avant une impulsion haussiere."
+    },
+    "breaker_block": {
+      "priority": 2,
+      "definition": "Order block invalide (traverse) qui se retourne et sert de support/resistance dans le sens oppose. Tres efficace apres un sweep agressif."
+    },
+    "premium_discount_ote": {
+      "priority": 2,
+      "definition": "Diviser le dernier swing par un fib. N'acheter qu'en discount (<50%), ne vendre qu'en premium (>50%). OTE = zone 62%-79% du retracement.",
+      "equilibrium": 0.5,
+      "ote_zone": [0.62, 0.79]
+    },
+    "smt_divergence": {
+      "priority": 2,
+      "definition": "Divergence entre paires correlees: une paire fait un nouveau plus-bas/haut que sa correlee ne confirme pas = manipulation. Filtre anti-faux-signal."
+    },
+    "power_of_three": {
+      "priority": 3,
+      "definition": "AMD: Accumulation -> Manipulation (Judas swing) -> Distribution. Le Judas du debut de session balaie la liquidite avant le vrai mouvement."
+    },
+    "inducement": {
+      "priority": 3,
+      "definition": "Fausse liquidite creee avant le vrai POI pour piéger les entrees prematurees. Attendre que l'inducement soit pris."
+    }
+  },
+
+  "bias_criteria": {
+    "bullish": [
+      "Biais HTF (D/4H) haussier: structure en HH/HL",
+      "Sweep de la SSL (liquidite cote vente / plus-bas)",
+      "Displacement haussier + MSS sur MTF",
+      "Prix en discount (<50% du dernier swing)",
+      "SMT: la paire correlee NE confirme PAS le nouveau plus-bas"
+    ],
+    "bearish": [
+      "Biais HTF (D/4H) baissier: structure en LL/LH",
+      "Sweep de la BSL (liquidite cote achat / plus-haut)",
+      "Displacement baissier + MSS sur MTF",
+      "Prix en premium (>50% du dernier swing)",
+      "SMT: la paire correlee NE confirme PAS le nouveau plus-haut"
+    ],
+    "neutral": [
+      "Hors kill zone",
+      "Pas de sweep clair / structure en range sans liquidite evidente",
+      "News majeure imminente (attendre le post-news)",
+      "Biais HTF et signal LTF en conflit"
+    ]
+  },
+
+  "entry_rules": {
+    "long": [
+      "Biais HTF haussier confirme",
+      "Sweep de SSL puis retour dans le range",
+      "Displacement haussier laissant un FVG ou un BPR",
+      "MSS haussier sur le timeframe d'entree",
+      "Entree limite sur le FVG (CE), l'OB, ou le bord du BPR en zone discount/OTE"
+    ],
+    "short": [
+      "Biais HTF baissier confirme",
+      "Sweep de BSL puis retour dans le range",
+      "Displacement baissier laissant un FVG ou un BPR",
+      "MSS baissier sur le timeframe d'entree",
+      "Entree limite sur le FVG (CE), l'OB, ou le bord du BPR en zone premium/OTE"
+    ]
+  },
+
+  "exit_rules": {
+    "stop_loss": "Juste au-dela de la meche du sweep (au-dessus du plus-haut balaye pour un short, sous le plus-bas balaye pour un long).",
+    "take_profit": [
+      "TP1: liquidite opposee la plus proche (equal highs/lows, PDH/PDL)",
+      "TP2: prochain FVG/BPR non comble en HTF",
+      "Partiels a TP1, deplacer le stop a break-even"
+    ],
+    "min_rr": 2.0
+  },
+
+  "risk_rules": [
+    "Plateforme: Topstep FUTURES, 2x Combine 50K lies (copy-trade). Sizing pour UN compte, le copieur replique.",
+    "Risque fixe: 250 $ par trade (~12,5% du buffer de 2000 $ de trailing drawdown). PAS 1% des 50K.",
+    "Taille = floor(250 / (ticks_de_stop * valeur_du_tick)). Contrats ENTIERS uniquement.",
+    "Valeurs de tick: MGC 0.1=1$ | GC 0.1=10$ | MES 0.25=1.25$ | MNQ 0.25=0.50$ | M6E 0.0001=1.25$",
+    "Limites Topstep 50K: 50 micros OU 5 minis max. Ne jamais depasser.",
+    "Pour le Gold a 250$ de risque: privilegier MGC (GC trop lourd, souvent 0 contrat).",
+    "Stop journalier: 500 $ = 2 pertes. Apres 2 pertes consecutives -> arret de la journee.",
+    "Volatilite elevee -> stop plus large -> MOINS de contrats pour garder 250 $ de risque.",
+    "Respecter le trailing drawdown (~2000 $) et la regle de coherence ~40% (jour de gain <= 40% du total).",
+    "Pas de trade pendant la bougie de news; entrer sur le displacement post-news uniquement."
+  ],
+
+  "volatility_adjustments": {
+    "use_atr": true,
+    "atr_period": 14,
+    "stop_buffer_atr": 0.5,
+    "note": "Stop = niveau du sweep +/- (0.5 * ATR). Si ATR double, le nombre de contrats doit etre divise par ~2 pour garder 250 $ de risque."
+  },
+
+  "notes": "Playbook ICT/SMC oriente Forex volatil (London/NY kill zones). Concepts cles classes par priorite: sweep + displacement + FVG/BPR + MSS = le coeur; premium/discount + OB/breaker + SMT = le filtre; power of 3 + inducement = le contexte. Le BPR (double FVG chevauchant) est traite comme zone de retournement haute probabilite."
+}
